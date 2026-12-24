@@ -273,6 +273,62 @@ def test_bedrock_alias_aws(fake_boto3):
     assert llm.chat(MESSAGES).content == "bedrock-reply"
 
 
+@pytest.mark.parametrize("method", ["chat", "complete"])
+@pytest.mark.parametrize(
+    ("blocks", "expected"),
+    [
+        pytest.param([{"text": "hello"}], "hello", id="single-text"),
+        pytest.param(
+            [{"text": "Hello"}, {"text": " world"}, {"text": "!\n"}],
+            "Hello world!\n",
+            id="multiple-text-preserves-whitespace",
+        ),
+        pytest.param(
+            [{"reasoningContent": {"redactedContent": b"opaque"}}, {"text": "answer"}],
+            "answer",
+            id="non-text-first",
+        ),
+        pytest.param(
+            [
+                {"text": "first"},
+                {"reasoningContent": {"redactedContent": b"opaque"}},
+                {"text": "second"},
+            ],
+            "firstsecond",
+            id="interleaved-non-text",
+        ),
+        pytest.param([{"text": ""}, {"text": "answer"}], "answer", id="empty-text-first"),
+        pytest.param(
+            [{"toolUse": {"toolUseId": "test", "name": "lookup", "input": {}}}],
+            "",
+            id="non-text-only",
+        ),
+        pytest.param([], "", id="empty-content"),
+    ],
+)
+def test_bedrock_preserves_text_blocks(fake_boto3, monkeypatch, method, blocks, expected):
+    from copy import deepcopy
+
+    llm = create_llm({"provider": "bedrock", "model": "test-model"})
+    raw = {
+        "output": {"message": {"content": blocks}},
+        "usage": {"inputTokens": 5, "outputTokens": 3},
+        "stopReason": "end_turn",
+    }
+    original = deepcopy(raw)
+    monkeypatch.setattr(llm._client, "converse", lambda **kwargs: raw)
+
+    response = llm.chat(MESSAGES) if method == "chat" else llm.complete("hello")
+
+    assert response.content == expected
+    assert response.raw is raw
+    assert raw == original
+    assert response.model == "test-model"
+    assert response.prompt_tokens == 5
+    assert response.completion_tokens == 3
+    assert response.finish_reason == "end_turn"
+
+
 # --------------------------------------------------------------------------- #
 # Google Gemini
 # --------------------------------------------------------------------------- #
