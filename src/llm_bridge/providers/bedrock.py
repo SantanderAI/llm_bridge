@@ -91,7 +91,7 @@ class BedrockClient(LLMClient):
         latency = time.perf_counter() * 1000 - start
 
         blocks = resp.get("output", {}).get("message", {}).get("content", [])
-        content = blocks[0].get("text", "") if blocks else ""
+        content = "".join(block["text"] for block in blocks if "text" in block)
         usage = resp.get("usage", {})
         return LLMResponse(
             content=content,
